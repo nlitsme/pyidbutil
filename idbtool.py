@@ -30,6 +30,7 @@ else:
     stdout = sys.stdout.buffer
 
 import struct
+import hashlib
 import binascii
 import argparse
 import itertools
@@ -1007,7 +1008,7 @@ def _read_source_identity(srcid0):
     return ids['Root Node'], ids['$ loader name'], recs
 
 
-def do_repair(damaged_path, output_path, source_path=None):
+def do_repair(damaged_path, output_path, source_path=None, input_file=None):
     """Repair a damaged v950 database by rebuilding its identity layer.
 
     The identity records come from a healthy v950 database of the same
@@ -1020,12 +1021,17 @@ def do_repair(damaged_path, output_path, source_path=None):
     records.  All other node records and name mappings are kept,
     sections 1..5 are copied verbatim.  The source and damaged files
     are never modified.
+
+    If input_file (the original binary) is given, its path, MD5 and
+    SHA-256 are written as the V, S;1302 and S;1349 records.
     """
     if source_path is None:
         raise ValueError('--repair requires an identity source '
                          'database (--dump92)')
     if not os.path.exists(source_path):
         raise ValueError('identity source %s not found' % source_path)
+    if input_file is not None and not os.path.isfile(input_file):
+        raise ValueError('input file %s not found' % input_file)
 
     with open(source_path, 'rb') as sfh:
         src = idblib.IDBFile(sfh)
@@ -1108,6 +1114,23 @@ def do_repair(damaged_path, output_path, source_path=None):
         records[id0.makekey(root_id, 'A', -1)] = struct.pack(
             '<' + id0.fmt, 950)
         records[id0.makekey(root_id, 'S', 1303)] = b'9.5\x00'
+
+        # The original-file records (V, S;1302, S;1349) were dropped
+        # above; without V IDA tools consider the database not open.
+        # With the original binary available, restore all three,
+        # otherwise use a placeholder name derived from the output.
+        if input_file is not None:
+            md5, sha256 = hashlib.md5(), hashlib.sha256()
+            with open(input_file, 'rb') as ifh:
+                for chunk in iter(lambda: ifh.read(1 << 20), b''):
+                    md5.update(chunk)
+                    sha256.update(chunk)
+            name = os.path.abspath(input_file)
+            records[id0.makekey(root_id, 'S', 1302)] = md5.digest()
+            records[id0.makekey(root_id, 'S', 1349)] = sha256.digest()
+        else:
+            name = os.path.splitext(os.path.basename(output_path))[0]
+        records[id0.makekey(root_id, 'V')] = name.encode('utf-8') + b'\x00'
 
         items = sorted(records.items())
 
@@ -1329,6 +1352,10 @@ Examples:
                         'architecture; identity source for --repair '
                         '(required with --repair)')
 
+    parser.add_argument('--input-file', type=str, default=None,
+                        help='original binary; with --repair, restores the '
+                        'input path and MD5/SHA-256 records')
+
     parser.add_argument('FILES', type=str, nargs='*', help='Files')
 
     args = parser.parse_args()
@@ -1345,7 +1372,7 @@ Examples:
         input_path = args.FILES[0]
         output_path = args.output
         dump_path = args.dump92
-        do_repair(input_path, output_path, dump_path)
+        do_repair(input_path, output_path, dump_path, args.input_file)
         return
 
     if args.FILES:
