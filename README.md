@@ -76,6 +76,7 @@ Usage:
  * `--classify` summarizes node usage in the database
  * `--dump`  hexdump the original binary data
   * `--repair` repair the identity layer of a damaged v950 database (see below)
+  * `--input-file` original binary for `--repair`: restores input path, MD5 and SHA-256
 
 query
 -----
@@ -266,7 +267,7 @@ validation and real compressed-v910 sample validation remain outstanding.
 Run the unit tests with `python3 -m unittest discover -v`.
 
 ```sh
-python3 idbtool.py --repair damaged.i64 -o repaired.i64 --dump92 healthy.i64
+python3 idbtool.py --repair damaged.i64 -o repaired.i64 --dump92 healthy.i64 [--input-file original.bin]
 ```
 
 A 9.5 database can lose its identity layer - the Root Node records and its
@@ -278,6 +279,12 @@ while the source's own original-file records (the `V` path, and the input
 MD5/SHA-256) are left out, since they describe the source binary rather than
 the damaged one. The Root Node version fields are pinned to 9.5 regardless of
 the source database's content version.
+
+Without `--input-file` the `V` record is set to a placeholder name taken from
+the output file (so IDA tools see the database as open), and IDA will note
+that the database has no computed MD5. With the optional `--input-file PATH`
+(the original binary), `V` is set to its absolute path and the MD5 (`S;1302`)
+and SHA-256 (`S;1349`) records are computed from it.
 
 Every other record and the remaining sections are copied unchanged, the
 opaque 16-byte container-header value is preserved, and both input files are
